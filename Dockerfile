@@ -11,7 +11,6 @@ RUN apk add --no-cache \
   bash \
   nano \
   nginx \
-  dcron \
   php85 \
   php85-bcmath \
   php85-bz2 \
@@ -91,21 +90,12 @@ COPY composer.json /var/www
 RUN find /var/www -name ".DS_Store" -type f -delete
 RUN chmod +x /var/www/app/scheduler.sh
 
-# Create log directories and set up cron
-RUN mkdir -p /var/log/cron && \
-    touch /var/log/cron/cron.log /var/log/cron/cron.error.log && \
-    chown -R nobody:nobody /var/log/cron
-
 # Create error pages directory with proper permissions
 RUN mkdir -p /var/lib/nginx/html && \
     echo "<html><body><h1>Error 50x</h1><p>An internal server error occurred.</p></body></html>" > /var/lib/nginx/html/50x.html && \
     echo "<html><body><h1>Error 404</h1><p>Page not found.</p></body></html>" > /var/lib/nginx/html/404.html && \
     chown -R nginx:nginx /var/lib/nginx/html && \
     chmod -R 755 /var/lib/nginx/html
-
-# Setup crontab
-COPY server-config/crontab.txt /etc/crontabs/root
-RUN chmod 600 /etc/crontabs/root
 
 # Set all permissions
 RUN chown -R nobody:nginx /var/www /run /var/lib/nginx /var/log/nginx /etc/nginx /etc/php85 && \
@@ -116,10 +106,16 @@ RUN chown -R nobody:nginx /var/www /run /var/lib/nginx /var/log/nginx /etc/nginx
     chmod 755 /etc/php85/php-fpm.d/www.conf && \
     mkdir -p /var/log/php && \
     touch /var/log/php/php-errors.log /var/log/php/php-slow.log && \
-    chmod 777 /var/log/php/php-errors.log /var/log/php/php-slow.log
+    chown -R nobody:nginx /var/log/php && \
+    chmod 644 /var/log/php/php-errors.log /var/log/php/php-slow.log
 
 # Install dependencies
 RUN composer install --working-dir=/var/www --no-dev --ignore-platform-reqs --optimize-autoloader --no-cache
+
+# Drop privileges. Every build step above needs root; nothing at runtime
+# does -- nginx binds 8080, which is unprivileged. Numeric uid so that
+# Kubernetes runAsNonRoot is satisfied.
+USER 65534
 
 # Expose the port nginx is reachable on
 EXPOSE 8080
